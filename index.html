@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>دفتر الديون</title>
+<style>
+*{box-sizing:border-box}body{font-family:system-ui,Tahoma,sans-serif;margin:0 auto;max-width:560px;padding:14px;background:#f5f6f4;color:#1d2421}
+h1{margin:4px 0}.card{background:#fff;border-radius:12px;padding:12px;margin:10px 0;box-shadow:0 1px 3px #0002}
+input,button,label.btn{font:inherit;padding:10px;border-radius:8px;border:1px solid #cbd2ce;width:100%;margin-top:6px}
+button,label.btn{background:#146c4a;color:#fff;border:0;cursor:pointer;display:block;text-align:center}
+.alt{background:#e4e9e6;color:#1d2421}.row{display:flex;gap:8px}.total{font-size:28px;font-weight:700;color:#b3261e}
+.item{display:flex;justify-content:space-between;cursor:pointer}small{color:#667}
+</style>
+</head>
+<body>
+<h1>دفتر الديون</h1>
+<div id="app"></div>
+<script>
+const KEY='daftar-v1';
+let data=[],open=null,q='';
+try{data=JSON.parse(localStorage.getItem(KEY))||[]}catch(e){}
+const app=document.getElementById('app');
+function save(){try{localStorage.setItem(KEY,JSON.stringify(data))}catch(e){alert('تعذر الحفظ، نزّل نسخة احتياطية')}}
+// المبالغ مخزنة بالدرهم (عدد صحيح) لتفادي أخطاء الكسور
+function parse(s){s=String(s).replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[٫,]/g,'.').trim();const n=Math.round(Number(s)*1000);return n>0&&Number.isFinite(n)?n:0}
+const money=n=>(n/1000).toLocaleString('en',{maximumFractionDigits:3})+' د.ل';
+const balance=c=>c.moves.reduce((s,m)=>s+m.amount,0);
+function el(tag,props,...kids){const e=Object.assign(document.createElement(tag),props);e.append(...kids);return e}
+function render(){
+  app.innerHTML='';
+  const c=data.find(x=>x.id===open);
+  c?customer(c):home();
+}
+function home(){
+  const total=data.reduce((s,c)=>s+Math.max(balance(c),0),0);
+  const name=el('input',{placeholder:'اسم الزبون'}),phone=el('input',{placeholder:'رقم الهاتف (اختياري)',type:'tel'});
+  const list=el('div');
+  const fill=()=>{list.innerHTML='';data.filter(c=>c.name.includes(q)).sort((a,b)=>balance(b)-balance(a)).forEach(c=>
+    list.append(el('div',{className:'card item',onclick:()=>{open=c.id;render()}},el('span',{},c.name),el('b',{},money(balance(c))))))};
+  const file=el('input',{type:'file',accept:'.json',hidden:true,onchange:async e=>{
+    try{const d=JSON.parse(await e.target.files[0].text());
+      if(!Array.isArray(d)||!d.every(c=>c&&typeof c.name==='string'&&Array.isArray(c.moves)))throw 0;
+      if(confirm('الاسترجاع يمسح البيانات الحالية. متأكد؟')){data=d;save();render()}
+    }catch(x){alert('الملف غير صالح')}}});
+  app.append(
+    el('div',{className:'card'},'مجموع الديون',el('div',{className:'total'},money(total))),
+    el('div',{className:'card'},name,phone,el('button',{textContent:'إضافة زبون',onclick:()=>{
+      if(!name.value.trim())return;
+      const id=Date.now();data.push({id,name:name.value.trim(),phone:phone.value.trim(),moves:[]});save();open=id;render()}})),
+    el('input',{placeholder:'بحث بالاسم',value:q,oninput:e=>{q=e.target.value;fill()}}),
+    list,
+    el('button',{className:'alt',textContent:'تنزيل نسخة احتياطية',onclick:()=>{
+      el('a',{href:URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'})),download:'daftar-backup.json'}).click()}}),
+    el('label',{className:'btn alt'},'استرجاع نسخة',file));
+  fill();
+}
+function customer(c){
+  const amount=el('input',{placeholder:'المبلغ',inputMode:'decimal'}),note=el('input',{placeholder:'ملاحظة (اختياري)'});
+  const add=sign=>{const n=parse(amount.value);if(!n)return alert('اكتب مبلغ صحيح');
+    c.moves.push({amount:sign*n,note:note.value.trim(),date:new Date().toLocaleDateString('en-GB')});save();render()};
+  app.append(
+    el('button',{className:'alt',textContent:'رجوع',onclick:()=>{open=null;render()}}),
+    el('div',{className:'card'},el('h2',{},c.name),el('div',{className:'total'},money(balance(c)))),
+    el('div',{className:'card'},amount,note,el('div',{className:'row'},
+      el('button',{textContent:'دين جديد',onclick:()=>add(1)}),el('button',{textContent:'دفع',onclick:()=>add(-1)}))));
+  let p=(c.phone||'').replace(/\D/g,'').replace(/^00/,'').replace(/^0/,'218');
+  if(p&&balance(c)>0)app.append(el('button',{textContent:'تذكير بالواتساب',onclick:()=>
+    window.open('https://wa.me/'+p+'?text='+encodeURIComponent('السلام عليكم '+c.name+'، للتذكير: الباقي عليك '+money(balance(c))+'. شكراً'))}));
+  [...c.moves].reverse().forEach(m=>app.append(el('div',{className:'card item'},
+    el('span',{},(m.amount>0?'دين ':'دفع ')+m.note+' ',el('small',{},m.date)),el('b',{},money(Math.abs(m.amount))))));
+  app.append(el('button',{className:'alt',textContent:'حذف آخر حركة',onclick:()=>{
+      if(c.moves.length&&confirm('حذف آخر حركة؟')){c.moves.pop();save();render()}}}),
+    el('button',{className:'alt',textContent:'حذف الزبون',onclick:()=>{
+      if(confirm('حذف الزبون وكل حركاته؟')){data=data.filter(x=>x!==c);open=null;save();render()}}}));
+}
+render();
+</script>
+</body>
+</html>
